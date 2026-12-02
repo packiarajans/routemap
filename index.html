@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IGS Chennai Route Map — University of Madras (Venue)</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        html,
+        body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        #app {
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #sidebar {
+            width: 390px;
+            max-width: 100vw;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            background: #ffffff;
+            border-right: 1px solid #e2e8f0;
+            z-index: 1000;
+        }
+
+        #map-container {
+            flex: 1;
+            position: relative;
+            height: 100%;
+            min-height: 400px;
+            background: #e2e8f0;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            min-height: 400px;
+        }
+
+        /* Custom Venue Pulse Animation */
+        .venue-pin {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #b91c1c, #dc2626);
+            border: 3px solid #fbbf24;
+            color: #fff;
+            font-weight: 800;
+            font-size: 16px;
+            box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.25), 0 4px 12px rgba(0, 0, 0, 0.35);
+            animation: pulseRing 2.2s infinite;
+        }
+
+        @keyframes pulseRing {
+            0% {
+                box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
+            }
+
+            70% {
+                box-shadow: 0 0 0 12px rgba(220, 38, 38, 0), 0 4px 12px rgba(0, 0, 0, 0.35);
+            }
+
+            100% {
+                box-shadow: 0 0 0 0 rgba(220, 38, 38, 0), 0 4px 12px rgba(0, 0, 0, 0.35);
+            }
+        }
+
+        .stop-pin {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            border: 2.5px solid #ffffff;
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 13px;
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+            transition: transform 0.15s ease;
+        }
+
+        .stop-pin:hover {
+            transform: scale(1.15);
+        }
+
+        @media (max-width: 768px) {
+            #app {
+                flex-direction: column;
+            }
+
+            #sidebar {
+                width: 100%;
+                height: 46vh;
+                border-right: none;
+                border-bottom: 1px solid #cbd5e1;
+            }
+
+            #map-container {
+                height: 54vh;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app">
+        <!-- Left Control Sidebar -->
+        <aside id="sidebar">
+            <div class="p-4 bg-slate-900 text-white">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="text-[11px] uppercase tracking-wider text-amber-400 font-semibold">Location_IGS.kml
+                            • Chennai</span>
+                        <h1 class="text-lg font-bold leading-tight">UNOM Venue Route Map</h1>
+                    </div>
+                    <span id="routing-badge"
+                        class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">OSRM
+                        Live</span>
+                </div>
+                <p class="text-xs text-slate-300 mt-1">Destination: <strong class="text-white">University of Madras
+                        (Chepauk Venue)</strong></p>
+
+                <!-- Mode Selector -->
+                <div class="grid grid-cols-3 gap-1.5 mt-3 bg-slate-800 p-1 rounded-lg text-xs font-medium">
+                    <button id="btn-mode-single" onclick="setMode('single')"
+                        class="py-1.5 px-2 rounded-md bg-blue-600 text-white shadow">Single → Venue</button>
+                    <button id="btn-mode-all" onclick="setMode('all')"
+                        class="py-1.5 px-2 rounded-md text-slate-300 hover:text-white">All 6 Overview</button>
+                    <button id="btn-mode-shuttle" onclick="setMode('shuttle')"
+                        class="py-1.5 px-2 rounded-md text-slate-300 hover:text-white">Shuttle Loop</button>
+                </div>
+            </div>
+
+            <!-- Active Route Summary Card -->
+            <div id="summary-panel" class="p-3 bg-blue-50 border-b border-blue-100 text-xs">
+                <div class="flex justify-between items-center">
+                    <span id="summary-title" class="font-bold text-slate-800 text-sm">Loading route...</span>
+                    <a id="gmaps-link" href="#" target="_blank" rel="noopener"
+                        class="text-blue-700 hover:underline font-semibold">Google Maps ↗</a>
+                </div>
+                <div class="grid grid-cols-3 gap-2 mt-2 text-center">
+                    <div class="bg-white p-1.5 rounded border border-blue-100">
+                        <div class="text-[10px] text-slate-500 uppercase">Road Dist</div>
+                        <div id="stat-road" class="font-bold text-slate-900 text-sm">—</div>
+                    </div>
+                    <div class="bg-white p-1.5 rounded border border-blue-100">
+                        <div class="text-[10px] text-slate-500 uppercase">Est. Drive</div>
+                        <div id="stat-time" class="font-bold text-slate-900 text-sm">—</div>
+                    </div>
+                    <div class="bg-white p-1.5 rounded border border-blue-100">
+                        <div class="text-[10px] text-slate-500 uppercase">Straight Line</div>
+                        <div id="stat-direct" class="font-bold text-slate-700 text-sm">—</div>
+                    </div>
+                </div>
+                <!-- Turn-by-Turn Collapsible -->
+                <details id="directions-box" class="mt-2 bg-white rounded border border-blue-100 p-2">
+                    <summary class="cursor-pointer font-semibold text-slate-700 select-none">Turn-by-Turn Directions
+                        (<span id="step-count">0</span> steps)</summary>
+                    <ol id="directions-list"
+                        class="mt-2 space-y-1 max-h-36 overflow-y-auto pl-4 list-decimal text-[11px] text-slate-600">
+                    </ol>
+                </details>
+            </div>
+
+            <!-- Locations / Shuttle Order List -->
+            <div class="flex-1 overflow-y-auto p-3 space-y-2" id="locations-list"></div>
+
+            <!-- Footer GIS Actions -->
+            <div class="p-3 border-t border-slate-200 bg-slate-50 flex gap-2">
+                <button onclick="fitAllMarkers()"
+                    class="flex-1 py-2 px-3 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-lg text-xs font-semibold shadow-sm">
+                    Fit All Markers
+                </button>
+                <button onclick="downloadGeoJSON()"
+                    class="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold shadow-sm">
+                    Download GeoJSON
+                </button>
+            </div>
+        </aside>
+
+        <!-- Map Canvas -->
+        <main id="map-container">
+            <div id="map"></div>
+            <div id="tile-status"
+                class="hidden absolute bottom-6 left-3 z-[1000] bg-amber-900/90 text-amber-100 text-[11px] px-2.5 py-1 rounded shadow">
+                Switched to Backup Basemap
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // 1. Exact KML Coordinates (Location_IGS.kml)
+        const VENUE = {
+            id: 'venue',
+            name: 'University Of Madras (Venue)',
+            shortName: 'UNOM Venue',
+            lat: 13.06548988138483,
+            lon: 80.28312087937462,
+            zone: 'Chepauk Campus'
+        };
+
+        const ACCOMMODATIONS = [
+            { id: 'gh_chintadripet', name: 'Government guest house - chindaripet', lat: 13.07593598644607, lon: 80.27235342329932, color: '#2563eb', zone: 'Chintadripet' },
+            { id: 'state_gh', name: 'State Guest House', lat: 13.06538782499343, lon: 80.27824447339353, color: '#7c3aed', zone: 'Chepauk' },
+            { id: 'chepauk_hostel', name: 'Chepauk hostel, UNOM', lat: 13.05359252022743, lon: 80.28112455625255, color: '#0891b2', zone: 'Chepauk' },
+            { id: 'anna_univ_gh', name: 'Anna university guest house', lat: 13.01078113890603, lon: 80.23531789856857, color: '#059669', zone: 'Guindy' },
+            { id: 'youth_hostel', name: 'Youth hostel - adayar', lat: 12.99610245435723, lon: 80.25442670133187, color: '#d97706', zone: 'Adyar' },
+            { id: 'taramani_hostel', name: 'Taramani hostel, UNOM', lat: 12.97993918617803, lon: 80.24819338813539, color: '#db2777', zone: 'Taramani' }
+        ];
+
+        // Default South-to-North shuttle pickup sequence
+        let shuttleOrder = ['taramani_hostel', 'youth_hostel', 'anna_univ_gh', 'chepauk_hostel', 'state_gh', 'gh_chintadripet'];
+        let currentMode = 'single';
+        let selectedStopId = ACCOMMODATIONS[0].id;
+        let routeCache = {};
+        let activeGeoJSONFeatures = [];
+
+        // 2. Initialize Leaflet Map with Zero-API-Key Basemaps (Works on file:// & HTTP)
+        const map = L.map('map', { zoomControl: true }).setView([13.035, 80.265], 12);
+
+        const esriStreet = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin, USGS, NGA',
+            maxZoom: 19
+        });
+
+        const cartoVoyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+            subdomains: 'abcd',
+            maxZoom: 20
+        });
+
+        const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+            subdomains: 'abcd',
+            maxZoom: 20
+        });
+
+        const esriSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics',
+            maxZoom: 19
+        });
+
+        esriStreet.addTo(map);
+
+        let fallbackTriggered = false;
+        esriStreet.on('tileerror', () => {
+            if (!fallbackTriggered) {
+                fallbackTriggered = true;
+                map.removeLayer(esriStreet);
+                cartoVoyager.addTo(map);
+                document.getElementById('tile-status').classList.remove('hidden');
+            }
+        });
+
+        L.control.layers({
+            'Esri Street Map': esriStreet,
+            'CartoDB Voyager': cartoVoyager,
+            'CartoDB Dark': cartoDark,
+            'Esri Satellite': esriSatellite
+        }, null, { position: 'topright' }).addTo(map);
+
+        const routeLayerGroup = L.layerGroup().addTo(map);
+        const markerLayerGroup = L.layerGroup().addTo(map);
+
+        // 3. Haversine Distance Utility (km)
+        function haversineKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        // 4. OSRM Road Routing with Geodesic Fallback
+        async function fetchOSRMRoute(waypoints) {
+            const coordStr = waypoints.map(p => `${p.lon},${p.lat}`).join(';');
+            if (routeCache[coordStr]) return routeCache[coordStr];
+
+            const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson&steps=true`;
+            try {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('OSRM HTTP ' + res.status);
+                const data = await res.json();
+                if (!data.routes || !data.routes.length) throw new Error('No route found');
+
+                const route = data.routes[0];
+                const steps = [];
+                route.legs.forEach(leg => {
+                    leg.steps.forEach(s => {
+                        if (s.maneuver && s.maneuver.type !== 'arrive') {
+                            const road = s.name ? ` onto <b>${s.name}</b>` : '';
+                            const mod = s.maneuver.modifier ? ` ${s.maneuver.modifier}` : '';
+                            steps.push(`${s.maneuver.type}${mod}${road} (${Math.round(s.distance)} m)`);
+                        }
+                    });
+                });
+
+                const parsed = {
+                    isRoad: true,
+                    geometry: route.geometry,
+                    distanceKm: route.distance / 1000,
+                    durationMin: Math.round(route.duration / 60),
+                    steps
+                };
+                routeCache[coordStr] = parsed;
+                document.getElementById('routing-badge').textContent = 'OSRM Live';
+                return parsed;
+            } catch (err) {
+                // Fallback to straight-line segments
+                let totalKm = 0;
+                const coords = waypoints.map(p => [p.lon, p.lat]);
+                for (let i = 0; i < waypoints.length - 1; i++) {
+                    totalKm += haversineKm(waypoints[i].lat, waypoints[i].lon, waypoints[i + 1].lat, waypoints[i + 1].lon);
+                }
+                document.getElementById('routing-badge').textContent = 'Direct Fallback';
+                return {
+                    isRoad: false,
+                    geometry: { type: 'LineString', coordinates: coords },
+                    distanceKm: totalKm,
+                    durationMin: Math.round((totalKm / 25) * 60),
+                    steps: ['OSRM routing unavailable; displaying direct geodesic path.']
+                };
+            }
+        }
+
+        // 5. Render Markers
+        function renderMarkers() {
+            markerLayerGroup.clearLayers();
+
+            // Venue Marker
+            const venueIcon = L.divIcon({
+                className: '',
+                html: `<div class="venue-pin" title="${VENUE.name}">★</div>`,
+                iconSize: [38, 38],
+                iconAnchor: [19, 19]
+            });
+
+            L.marker([VENUE.lat, VENUE.lon], { icon: venueIcon, zIndexOffset: 1000 })
+                .bindPopup(`
+          <div class="text-xs">
+            <div class="font-bold text-red-700 text-sm">${VENUE.name}</div>
+            <div class="text-slate-600 mt-0.5">${VENUE.zone} • Destination</div>
+            <div class="font-mono text-[11px] text-slate-500 mt-1">${VENUE.lat.toFixed(6)}, ${VENUE.lon.toFixed(6)}</div>
+          </div>
+        `)
+                .addTo(markerLayerGroup);
+
+            // Accommodation Markers
+            ACCOMMODATIONS.forEach((loc, idx) => {
+                const displayNum = currentMode === 'shuttle' ? (shuttleOrder.indexOf(loc.id) + 1) : (idx + 1);
+                const directKm = haversineKm(loc.lat, loc.lon, VENUE.lat, VENUE.lon).toFixed(2);
+                const gmapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${loc.lat},${loc.lon}&destination=${VENUE.lat},${VENUE.lon}&travelmode=driving`;
+
+                const pinIcon = L.divIcon({
+                    className: '',
+                    html: `<div class="stop-pin" style="background:${loc.color}">${displayNum}</div>`,
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15]
+                });
+
+                const marker = L.marker([loc.lat, loc.lon], { icon: pinIcon })
+                    .bindPopup(`
+            <div class="text-xs space-y-1">
+              <div class="font-bold text-slate-900 text-sm">${displayNum}. ${loc.name}</div>
+              <div class="text-slate-600">Area: ${loc.zone} • Direct to Venue: <b>${directKm} km</b></div>
+              <div class="font-mono text-[11px] text-slate-500">${loc.lat.toFixed(6)}, ${loc.lon.toFixed(6)}</div>
+              <div class="pt-1 flex gap-2">
+                <button onclick="selectSingleStop('${loc.id}')" class="px-2 py-1 bg-blue-600 text-white rounded text-[11px] font-semibold">Show Route</button>
+                <a href="${gmapsUrl}" target="_blank" rel="noopener" class="px-2 py-1 bg-slate-100 text-slate-800 rounded text-[11px] font-semibold">Google Maps ↗</a>
+              </div>
+            </div>
+          `)
+                    .addTo(markerLayerGroup);
+
+                marker.on('click', () => {
+                    if (currentMode === 'single') selectSingleStop(loc.id);
+                });
+            });
+        }
+
+        // 6. Render Routes Based on Active Mode
+        async function renderActiveRoutes() {
+            routeLayerGroup.clearLayers();
+            activeGeoJSONFeatures = [];
+
+            if (currentMode === 'single') {
+                const origin = ACCOMMODATIONS.find(a => a.id === selectedStopId) || ACCOMMODATIONS[0];
+                document.getElementById('summary-title').textContent = `${origin.name} → UNOM`;
+                document.getElementById('gmaps-link').href = `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lon}&destination=${VENUE.lat},${VENUE.lon}&travelmode=driving`;
+
+                const route = await fetchOSRMRoute([origin, VENUE]);
+                const directKm = haversineKm(origin.lat, origin.lon, VENUE.lat, VENUE.lon);
+
+                document.getElementById('stat-road').textContent = `${route.distanceKm.toFixed(2)} km`;
+                document.getElementById('stat-time').textContent = `${route.durationMin} min`;
+                document.getElementById('stat-direct').textContent = `${directKm.toFixed(2)} km`;
+
+                const layer = L.geoJSON(route.geometry, {
+                    style: { color: origin.color, weight: 5, opacity: 0.9, dashArray: route.isRoad ? null : '8, 8' }
+                }).addTo(routeLayerGroup);
+
+                activeGeoJSONFeatures.push({
+                    type: 'Feature',
+                    properties: { route: `${origin.name} to ${VENUE.name}`, distance_km: +route.distanceKm.toFixed(2), duration_min: route.durationMin },
+                    geometry: route.geometry
+                });
+
+                updateDirectionsUI(route.steps);
+                map.fitBounds(layer.getBounds(), { padding: [55, 55] });
+
+            } else if (currentMode === 'all') {
+                document.getElementById('summary-title').textContent = 'All 6 Accommodations → UNOM Venue';
+                document.getElementById('gmaps-link').href = `https://www.google.com/maps/search/?api=1&query=${VENUE.lat},${VENUE.lon}`;
+
+                let totalRoad = 0, totalMin = 0, totalDirect = 0;
+                const allBounds = L.latLngBounds([[VENUE.lat, VENUE.lon]]);
+
+                for (const origin of ACCOMMODATIONS) {
+                    const route = await fetchOSRMRoute([origin, VENUE]);
+                    totalRoad += route.distanceKm;
+                    totalMin += route.durationMin;
+                    totalDirect += haversineKm(origin.lat, origin.lon, VENUE.lat, VENUE.lon);
+
+                    const layer = L.geoJSON(route.geometry, {
+                        style: { color: origin.color, weight: 4, opacity: 0.78, dashArray: route.isRoad ? null : '6, 6' }
+                    }).bindTooltip(`${origin.name}: ${route.distanceKm.toFixed(2)} km (~${route.durationMin} min)`, { sticky: true })
+                        .addTo(routeLayerGroup);
+
+                    allBounds.extend(layer.getBounds());
+                    activeGeoJSONFeatures.push({
+                        type: 'Feature',
+                        properties: { route: `${origin.name} to ${VENUE.name}`, distance_km: +route.distanceKm.toFixed(2), duration_min: route.durationMin },
+                        geometry: route.geometry
+                    });
+                }
+
+                document.getElementById('stat-road').textContent = `${(totalRoad / 6).toFixed(1)} km avg`;
+                document.getElementById('stat-time').textContent = `${Math.round(totalMin / 6)} min avg`;
+                document.getElementById('stat-direct').textContent = `${(totalDirect / 6).toFixed(1)} km avg`;
+                updateDirectionsUI(['Hover any colored route line on the map to inspect individual distance and travel time.']);
+                map.fitBounds(allBounds, { padding: [45, 45] });
+
+            } else if (currentMode === 'shuttle') {
+                const orderedStops = shuttleOrder.map(id => ACCOMMODATIONS.find(a => a.id === id));
+                const waypoints = [...orderedStops, VENUE];
+                document.getElementById('summary-title').textContent = 'Multi-Stop Shuttle Pickup → UNOM';
+
+                const gmapsOrigin = `${orderedStops[0].lat},${orderedStops[0].lon}`;
+                const gmapsWaypoints = orderedStops.slice(1).map(s => `${s.lat},${s.lon}`).join('|');
+                document.getElementById('gmaps-link').href = `https://www.google.com/maps/dir/?api=1&origin=${gmapsOrigin}&destination=${VENUE.lat},${VENUE.lon}&waypoints=${encodeURIComponent(gmapsWaypoints)}&travelmode=driving`;
+
+                const route = await fetchOSRMRoute(waypoints);
+                let directChain = 0;
+                for (let i = 0; i < waypoints.length - 1; i++) {
+                    directChain += haversineKm(waypoints[i].lat, waypoints[i].lon, waypoints[i + 1].lat, waypoints[i + 1].lon);
+                }
+
+                document.getElementById('stat-road').textContent = `${route.distanceKm.toFixed(2)} km`;
+                document.getElementById('stat-time').textContent = `${route.durationMin} min`;
+                document.getElementById('stat-direct').textContent = `${directChain.toFixed(2)} km`;
+
+                const layer = L.geoJSON(route.geometry, {
+                    style: { color: '#dc2626', weight: 5, opacity: 0.9, dashArray: route.isRoad ? null : '8, 8' }
+                }).addTo(routeLayerGroup);
+
+                activeGeoJSONFeatures.push({
+                    type: 'Feature',
+                    properties: { route: 'Multi-Stop Shuttle Loop to UNOM Venue', stops: orderedStops.map(s => s.name), distance_km: +route.distanceKm.toFixed(2), duration_min: route.durationMin },
+                    geometry: route.geometry
+                });
+
+                updateDirectionsUI(route.steps);
+                map.fitBounds(layer.getBounds(), { padding: [45, 45] });
+            }
+        }
+
+        function updateDirectionsUI(steps) {
+            document.getElementById('step-count').textContent = steps.length;
+            const list = document.getElementById('directions-list');
+            list.innerHTML = steps.map(s => `<li>${s}</li>`).join('');
+        }
+
+        // 7. Render Sidebar List
+        function renderSidebarList() {
+            const container = document.getElementById('locations-list');
+            const items = currentMode === 'shuttle'
+                ? shuttleOrder.map(id => ACCOMMODATIONS.find(a => a.id === id))
+                : ACCOMMODATIONS;
+
+            container.innerHTML = items.map((loc, idx) => {
+                const isSelected = currentMode === 'single' && loc.id === selectedStopId;
+                const directKm = haversineKm(loc.lat, loc.lon, VENUE.lat, VENUE.lon).toFixed(2);
+                const reorderControls = currentMode === 'shuttle' ? `
+          <div class="flex flex-col gap-0.5 ml-2" onclick="event.stopPropagation()">
+            <button onclick="moveShuttleStop(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 text-[10px] bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded">▲</button>
+            <button onclick="moveShuttleStop(${idx}, 1)" ${idx === items.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 text-[10px] bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded">▼</button>
+          </div>` : '';
+
+                return `
+          <div onclick="selectSingleStop('${loc.id}')" class="p-2.5 rounded-lg border cursor-pointer transition flex items-center justify-between ${isSelected ? 'border-blue-500 bg-blue-50/70 shadow-sm' : 'border-slate-200 hover:border-slate-300 bg-white'}">
+            <div class="flex items-start gap-2.5 min-w-0">
+              <span class="w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5" style="background:${loc.color}">${idx + 1}</span>
+              <div class="min-w-0">
+                <div class="font-semibold text-slate-900 text-xs truncate">${loc.name}</div>
+                <div class="text-[11px] text-slate-500">${loc.zone} • ${directKm} km direct</div>
+                <div class="text-[10px] font-mono text-slate-400">${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}</div>
+              </div>
+            </div>
+            ${reorderControls}
+          </div>
+        `;
+            }).join('');
+        }
+
+        // 8. Interactive Controls
+        function setMode(mode) {
+            currentMode = mode;
+            ['single', 'all', 'shuttle'].forEach(m => {
+                const btn = document.getElementById(`btn-mode-${m}`);
+                btn.className = m === mode
+                    ? 'py-1.5 px-2 rounded-md bg-blue-600 text-white shadow'
+                    : 'py-1.5 px-2 rounded-md text-slate-300 hover:text-white';
+            });
+            renderMarkers();
+            renderSidebarList();
+            renderActiveRoutes();
+        }
+
+        function selectSingleStop(id) {
+            selectedStopId = id;
+            if (currentMode !== 'single') {
+                setMode('single');
+            } else {
+                renderSidebarList();
+                renderActiveRoutes();
+            }
+        }
+
+        function moveShuttleStop(index, delta) {
+            const target = index + delta;
+            if (target < 0 || target >= shuttleOrder.length) return;
+            [shuttleOrder[index], shuttleOrder[target]] = [shuttleOrder[target], shuttleOrder[index]];
+            renderMarkers();
+            renderSidebarList();
+            renderActiveRoutes();
+        }
+
+        function fitAllMarkers() {
+            const bounds = L.latLngBounds([[VENUE.lat, VENUE.lon]]);
+            ACCOMMODATIONS.forEach(a => bounds.extend([a.lat, a.lon]));
+            map.fitBounds(bounds, { padding: [45, 45] });
+        }
+
+        function downloadGeoJSON() {
+            const pointFeatures = [
+                {
+                    type: 'Feature',
+                    properties: { name: VENUE.name, role: 'Venue', zone: VENUE.zone },
+                    geometry: { type: 'Point', coordinates: [VENUE.lon, VENUE.lat] }
+                },
+                ...ACCOMMODATIONS.map((a, i) => ({
+                    type: 'Feature',
+                    properties: { id: i + 1, name: a.name, role: 'Accommodation', zone: a.zone, direct_km_to_venue: +haversineKm(a.lat, a.lon, VENUE.lat, VENUE.lon).toFixed(2) },
+                    geometry: { type: 'Point', coordinates: [a.lon, a.lat] }
+                }))
+            ];
+
+            const fc = {
+                type: 'FeatureCollection',
+                features: [...pointFeatures, ...activeGeoJSONFeatures]
+            };
+
+            const blob = new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `UNOM_IGS_Routes_${currentMode}.geojson`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // 9. Boot & Resize Guard
+        window.addEventListener('resize', () => map.invalidateSize());
+        setTimeout(() => map.invalidateSize(), 150);
+        renderMarkers();
+        renderSidebarList();
+        renderActiveRoutes();
+    </script>
+</body>
+
+</html>
